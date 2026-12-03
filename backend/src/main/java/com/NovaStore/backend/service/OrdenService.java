@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.NovaStore.backend.model.Orden;
 import com.NovaStore.backend.model.Producto;
@@ -43,6 +44,7 @@ public class OrdenService {
     }
 
     // 4. Crear una orden a partir del id de usuario, el id de producto y la cantidad
+    @Transactional
     public Orden crear(Orden orden) {
 
         if (orden == null)
@@ -62,13 +64,23 @@ public class OrdenService {
         if (orden.getCantidad() == null || orden.getCantidad() <= 0)
             throw new IllegalArgumentException("La cantidad debe ser mayor a cero");
 
+        // Debe haber stock suficiente (un producto sin stock registrado cuenta como 0)
+        int stockActual = producto.getStock() == null ? 0 : producto.getStock();
+        if (stockActual < orden.getCantidad())
+            throw new IllegalArgumentException("Solo quedan " + stockActual + " unidades de " + producto.getNombre());
+
         // Estos datos NO los manda el cliente, los pone el servidor
         orden.setId(null); // Swagger manda "id": 0 y eso causaría un error
         orden.setTotal(producto.getPrecio() * orden.getCantidad());
         orden.setFecha(LocalDateTime.now());
         orden.setEstado("pendiente");
+        Orden guardada = ordenRepository.save(orden);
 
-        return ordenRepository.save(orden);
+        // Descontamos del stock lo que se vendió
+        producto.setStock(stockActual - orden.getCantidad());
+        productoRepository.save(producto);
+
+        return guardada;
     }
 
     // 5. Cambiar el estado de una orden (solo se modifica el estado)

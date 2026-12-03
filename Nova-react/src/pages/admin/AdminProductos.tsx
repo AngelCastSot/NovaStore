@@ -2,17 +2,20 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import Boton from "../../components/Boton";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import { guardarProductos, obtenerProductos } from "../../data/almacenamiento";
 import { CATEGORIAS } from "../../data/Producto";
 import type { Sesion } from "../../data/Usuario";
 import { formatearCLP } from "../../formato";
+import { useProductos } from "../../hooks/useProductos";
+import { mensajeDeError } from "../../services/api";
+import ProductoService from "../../services/ProductoService";
 
 interface Props {
   sesion: Sesion | null;
 }
 
 function AdminProductos({ sesion }: Props) {
-  const [productos, setProductos] = useState(obtenerProductos);
+  // Los productos vienen del backend (recargar vuelve a pedirlos)
+  const { productos, cargando, error, recargar } = useProductos();
   const [texto, setTexto] = useState("");
   const [categoria, setCategoria] = useState("todas");
 
@@ -32,11 +35,14 @@ function AdminProductos({ sesion }: Props) {
     return CATEGORIAS.find((c) => c.id === id)?.nombre ?? id;
   }
 
-  function eliminar(id: string) {
+  async function eliminar(id: number) {
     if (!confirm("¿Eliminar este producto del catálogo?")) return;
-    const restantes = productos.filter((p) => p.id !== id);
-    guardarProductos(restantes); // lo guardamos en el localStorage
-    setProductos(restantes); // y actualizamos la pantalla
+    try {
+      await ProductoService.deleteProducto(id); // DELETE /api/productos/{id}
+      await recargar(); // volvemos a pedir la lista para que se actualice la pantalla
+    } catch (e) {
+      alert(mensajeDeError(e, "No se pudo eliminar el producto."));
+    }
   }
 
   return (
@@ -103,7 +109,9 @@ function AdminProductos({ sesion }: Props) {
             {lista.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-center py-4">
-                  No hay productos con esos filtros.
+                  {cargando
+                    ? "Cargando productos..."
+                    : error || "No hay productos con esos filtros."}
                 </td>
               </tr>
             ) : (

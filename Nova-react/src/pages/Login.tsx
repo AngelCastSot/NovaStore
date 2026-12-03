@@ -3,37 +3,33 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import Contenedor from "../components/Contenedor";
-import { obtenerUsuarios } from "../data/almacenamiento";
-import type { Usuario } from "../data/Usuario";
+import type { Sesion } from "../data/Usuario";
+import { mensajeDeError } from "../services/api";
+import AuthService from "../services/AuthService";
 import {
-  esCorreoValido,
   esRequerido,
   tieneLargoMaximo,
-  tieneLargoMinimo,
   validarCampo,
   type Errores,
   type Regla,
 } from "../validaciones";
 
-// Reglas de cada campo (se revisan en orden)
+// En el login solo se revisa que los datos estén escritos:
+// el backend es quien decide si el correo y la contraseña son correctos.
 const REGLAS: Record<string, Regla[]> = {
   correo: [
     { test: esRequerido, mensaje: "Escribe tu correo." },
     { test: (v) => tieneLargoMaximo(v, 100), mensaje: "Máximo 100 caracteres." },
     {
-      test: esCorreoValido,
-      mensaje: "Usa un correo @duoc.cl, @profesor.duoc.cl o @gmail.com.",
+      test: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()),
+      mensaje: "Escribe un correo válido.",
     },
   ],
-  password: [
-    { test: esRequerido, mensaje: "Escribe tu contraseña." },
-    { test: (v) => tieneLargoMinimo(v, 4), mensaje: "Mínimo 4 caracteres." },
-    { test: (v) => tieneLargoMaximo(v, 10), mensaje: "Máximo 10 caracteres." },
-  ],
+  password: [{ test: esRequerido, mensaje: "Escribe tu contraseña." }],
 };
 
 interface Props {
-  iniciarSesion: (usuario: Usuario) => void;
+  iniciarSesion: (sesion: Sesion) => void;
 }
 
 function Login({ iniciarSesion }: Props) {
@@ -46,6 +42,7 @@ function Login({ iniciarSesion }: Props) {
   });
   const [errores, setErrores] = useState<Errores>({});
   const [errorLogin, setErrorLogin] = useState("");
+  const [enviando, setEnviando] = useState(false);
 
   function cambiar(campo: string, valor: string) {
     setValores({ ...valores, [campo]: valor });
@@ -58,7 +55,7 @@ function Login({ iniciarSesion }: Props) {
     return mensaje === "";
   }
 
-  function enviar(e: React.FormEvent) {
+  async function enviar(e: React.FormEvent) {
     e.preventDefault(); // evita que el formulario recargue la página
     setErrorLogin("");
 
@@ -66,25 +63,29 @@ function Login({ iniciarSesion }: Props) {
     const passwordOk = validar("password");
     if (!correoOk || !passwordOk) return;
 
-    // Buscamos un usuario con ese correo y esa contraseña
-    const usuario = obtenerUsuarios().find(
-      (u) =>
-        u.correo.toLowerCase() === valores.correo.trim().toLowerCase() &&
-        u.password === valores.password,
-    );
-    if (!usuario) {
-      setErrorLogin(
-        "Correo o contraseña incorrectos. Revisa los datos e inténtalo otra vez.",
+    setEnviando(true);
+    try {
+      // El backend revisa las credenciales y responde con el token JWT
+      const nuevaSesion = await AuthService.login(
+        valores.correo.trim().toLowerCase(),
+        valores.password,
       );
-      return;
+      iniciarSesion(nuevaSesion);
+
+      // A dónde vamos después de ingresar
+      if (parametros.get("redirect") === "carrito") navigate("/carrito");
+      else if (nuevaSesion.tipoUsuario !== "cliente") navigate("/admin");
+      else navigate("/");
+    } catch (error) {
+      setErrorLogin(
+        mensajeDeError(
+          error,
+          "Correo o contraseña incorrectos. Revisa los datos e inténtalo otra vez.",
+        ),
+      );
+    } finally {
+      setEnviando(false);
     }
-
-    iniciarSesion(usuario);
-
-    // A dónde vamos después de ingresar
-    if (parametros.get("redirect") === "carrito") navigate("/carrito");
-    else if (usuario.tipoUsuario !== "cliente") navigate("/admin");
-    else navigate("/");
   }
 
   return (
@@ -116,12 +117,12 @@ function Login({ iniciarSesion }: Props) {
               alCambiar={(v) => cambiar("password", v)}
               alSalir={() => validar("password")}
               error={errores.password}
-              ayuda="Entre 4 y 10 caracteres."
-              maxLength={10}
               autoComplete="current-password"
             />
             <div>
-              <Boton tipo="submit">Ingresar</Boton>
+              <Boton tipo="submit" desactivado={enviando}>
+                {enviando ? "Ingresando..." : "Ingresar"}
+              </Boton>
             </div>
           </form>
 
@@ -132,8 +133,8 @@ function Login({ iniciarSesion }: Props) {
           <div className="card mt-4 border-0 bg-white shadow-sm">
             <div className="card-body small">
               <p className="fw-semibold mb-2">Cuentas de prueba</p>
-              <p className="mb-1">admin@duoc.cl / admin123</p>
-              <p className="mb-0">vendedor@duoc.cl / vend1234</p>
+              <p className="mb-1">admin@novastore.cl / admin123</p>
+              <p className="mb-0">vendedor@novastore.cl / vendedor123</p>
             </div>
           </div>
         </div>

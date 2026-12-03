@@ -38,13 +38,28 @@ public class ProductoService {
         if(producto.getNombre() == null || producto.getNombre().trim().isEmpty())
             throw new IllegalArgumentException("El nombre del producto no puede ser nulo ni vacío");
 
-        // Si el precio es menor o igual a cero (inválido), lanzo excepcion
-        if(producto.getPrecio() <= 0f || producto.getPrecio() == null)
-            throw new IllegalArgumentException("El precio del producto debe ser positivo y no nulo");
+        // Si el precio es nulo o negativo (inválido), lanzo excepcion
+        // (el precio 0 se permite: la tienda lo muestra como "Gratis")
+        if(producto.getPrecio() == null || producto.getPrecio() < 0f)
+            throw new IllegalArgumentException("El precio del producto no puede ser nulo ni negativo");
 
         // Si la imagen no está correctamente asociada (es inválida), lanzo excepcion
         if(producto.getUrlImagen() == null || producto.getUrlImagen().trim().isEmpty())
             throw new IllegalArgumentException("La direccion URL de la imagen del producto no puede ser nula ni vacía");
+
+        // El código es opcional, pero si viene no puede repetirse
+        if(producto.getCodigo() != null && !producto.getCodigo().trim().isEmpty()
+            && productoRepository.findByCodigo(producto.getCodigo().trim()).isPresent())
+            throw new IllegalArgumentException("Ya existe otro producto con ese código");
+
+        // Si no viene stock parte en cero, y no puede ser negativo
+        if(producto.getStock() == null)
+            producto.setStock(0);
+        if(producto.getStock() < 0)
+            throw new IllegalArgumentException("El stock no puede ser negativo");
+
+        // El id lo genera la BD (Swagger manda "id": 0 y eso causaba un error 500)
+        producto.setId(null);
 
         // Si está todo ok, guardamos el producto en la BD
         return productoRepository.save(producto);
@@ -69,13 +84,36 @@ public class ProductoService {
 
         // Si hay una modificacion en el precio, lo guardo en el producto que
         // encontré en la BD
-        if(nuevosDatos.getPrecio() > 0f && nuevosDatos.getPrecio() != null)
+        if(nuevosDatos.getPrecio() != null && nuevosDatos.getPrecio() >= 0f)
             producto.setPrecio(nuevosDatos.getPrecio());
 
         // Si hay una modificacion en la dirección URL del producto, 
         // la guardo en el producto que encontré en la BD
         if(nuevosDatos.getUrlImagen() != null && nuevosDatos.getUrlImagen().trim().isEmpty() == false)
             producto.setUrlImagen(nuevosDatos.getUrlImagen());
+
+        // Texto alternativo de la imagen, código, categoría y stock:
+        // se actualizan solo si vienen en la petición
+        if(nuevosDatos.getAltImagen() != null && nuevosDatos.getAltImagen().trim().isEmpty() == false)
+            producto.setAltImagen(nuevosDatos.getAltImagen());
+
+        if(nuevosDatos.getCodigo() != null && nuevosDatos.getCodigo().trim().isEmpty() == false){
+            // No puede repetirse con el código de OTRO producto
+            productoRepository.findByCodigo(nuevosDatos.getCodigo().trim()).ifPresent(otro -> {
+                if(!otro.getId().equals(id))
+                    throw new IllegalArgumentException("Ya existe otro producto con ese código");
+            });
+            producto.setCodigo(nuevosDatos.getCodigo().trim());
+        }
+
+        if(nuevosDatos.getCategoria() != null && nuevosDatos.getCategoria().trim().isEmpty() == false)
+            producto.setCategoria(nuevosDatos.getCategoria());
+
+        if(nuevosDatos.getStock() != null && nuevosDatos.getStock() >= 0)
+            producto.setStock(nuevosDatos.getStock());
+
+        if(nuevosDatos.getStockCritico() != null && nuevosDatos.getStockCritico() >= 0)
+            producto.setStockCritico(nuevosDatos.getStockCritico());
 
         // Si ya estoy listo con las modificaciones indicadas,
         // guardo el producto que existía en la BD con los nuevos datos

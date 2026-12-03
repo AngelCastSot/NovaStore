@@ -2,16 +2,18 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Boton from "../components/Boton";
 import Contenedor from "../components/Contenedor";
-import { registrarCompra } from "../data/almacenamiento";
-import type { ItemCarrito } from "../data/Orden";
+import type { ItemCarrito, Orden } from "../data/Orden";
 import type { Sesion } from "../data/Usuario";
 import { formatearCLP } from "../formato";
+import { mensajeDeError } from "../services/api";
+import OrdenService from "../services/OrdenService";
 
 interface Props {
   carrito: ItemCarrito[];
   sesion: Sesion | null;
-  cambiarCantidad: (id: string, nuevaCantidad: number) => void;
-  quitarDelCarrito: (id: string) => void;
+  cambiarCantidad: (id: number, nuevaCantidad: number) => void;
+  quitarDelCarrito: (id: number) => void;
+  quitarVarios: (ids: number[]) => void;
   vaciarCarrito: () => void;
 }
 
@@ -20,12 +22,15 @@ function Carrito({
   sesion,
   cambiarCantidad,
   quitarDelCarrito,
+  quitarVarios,
   vaciarCarrito,
 }: Props) {
   const navigate = useNavigate();
 
   // Mensaje de "compra registrada" (vacío = no se muestra)
   const [mensajeCompra, setMensajeCompra] = useState("");
+  // Mientras se crean las órdenes en el backend el botón queda desactivado
+  const [procesando, setProcesando] = useState(false);
 
   // Totales calculados a partir del carrito
   const totalProductos = carrito.reduce((suma, item) => suma + item.cantidad, 0);
@@ -41,23 +46,32 @@ function Carrito({
     }
   }
 
-  function pagar() {
+  async function pagar() {
     // Para comprar hay que haber iniciado sesión
     if (sesion === null) {
       navigate("/login?redirect=carrito");
       return;
     }
-    const resultado = registrarCompra(carrito, sesion);
-    if (resultado.error || !resultado.orden) {
-      alert(resultado.error);
-      return;
+    setProcesando(true);
+    const creadas: Orden[] = [];
+    try {
+      // El backend guarda un producto por orden: creamos una orden por cada producto del carrito.
+      // Solo mandamos ids y cantidad; el total, la fecha y el estado los calcula el servidor.
+      for (const item of carrito) {
+        creadas.push(await OrdenService.createOrden(sesion.id, item.id, item.cantidad));
+      }
+      vaciarCarrito();
+      const numeros = creadas.map((orden) => "#" + orden.id).join(", ");
+      const total = creadas.reduce((suma, orden) => suma + orden.total, 0);
+      setMensajeCompra(`Compra registrada. Órdenes: ${numeros}. Total: ${formatearCLP(total)}.`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      // Los productos que sí alcanzaron a comprarse salen del carrito
+      quitarVarios(creadas.map((orden) => orden.idProducto));
+      alert(mensajeDeError(error, "No se pudo registrar la compra."));
+    } finally {
+      setProcesando(false);
     }
-    vaciarCarrito();
-    setMensajeCompra(
-      `Compra registrada con el número ${resultado.orden.id}. ` +
-        `Total: ${formatearCLP(resultado.orden.total)}.`,
-    );
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
@@ -155,7 +169,7 @@ function Carrito({
           </div>
           <Boton
             clase="btn btn-primary w-100 mt-3"
-            desactivado={carrito.length === 0}
+            desactivado={carrito.length === 0 || procesando}
             alHacerClic={pagar}
           >
             Continuar compra

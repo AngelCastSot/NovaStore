@@ -8,7 +8,7 @@ import Tarjeta from "./Tarjeta";
 // Tarjeta de un producto. Se usa en el inicio, en el catálogo y en "productos relacionados".
 interface Props {
   producto: Producto;
-  agregarAlCarrito: (id: string, cantidad: number) => boolean;
+  agregarAlCarrito: (producto: Producto, cantidad: number) => boolean;
 }
 
 function TarjetaProducto({ producto, agregarAlCarrito }: Props) {
@@ -21,7 +21,7 @@ function TarjetaProducto({ producto, agregarAlCarrito }: Props) {
 
   function agregar() {
     // agregarAlCarrito devuelve true si se pudo agregar
-    if (agregarAlCarrito(producto.id, 1)) {
+    if (agregarAlCarrito(producto, 1)) {
       setAgregado(true);
       setTimeout(() => setAgregado(false), 1200);
     }

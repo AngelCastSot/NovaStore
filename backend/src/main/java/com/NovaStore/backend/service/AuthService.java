@@ -90,6 +90,6 @@ public class AuthService {
                 .map(Rol::getNombre)
                 .toList();
 
-        return new AuthResponse(token, usuario.getNombre(), usuario.getCorreo(), roles);
+        return new AuthResponse(token, usuario.getId(), usuario.getNombre(), usuario.getCorreo(), roles);
     }
 }

@@ -6,11 +6,11 @@ import {
   guardarCarrito,
   guardarSesion,
   obtenerCarrito,
-  obtenerProductos,
   obtenerSesion,
 } from "./data/almacenamiento";
 import type { ItemCarrito } from "./data/Orden";
-import type { Sesion, Usuario } from "./data/Usuario";
+import type { Producto } from "./data/Producto";
+import type { Sesion } from "./data/Usuario";
 // Páginas de la tienda
 import BlogDetalle from "./pages/BlogDetalle";
 import Blogs from "./pages/Blogs";
@@ -46,19 +46,15 @@ function App() {
     guardarCarrito(nuevoCarrito);
   }
 
-  // Devuelve true si pudo agregar el producto; si no, avisa el motivo y devuelve false
-  function agregarAlCarrito(id: string, cantidad: number): boolean {
-    const producto = obtenerProductos().find((p) => p.id === id);
-    if (!producto) {
-      alert("Producto no encontrado.");
-      return false;
-    }
+  // Devuelve true si pudo agregar el producto; si no, avisa el motivo y devuelve false.
+  // Recibe el producto completo, que ya viene del backend con su stock actual.
+  function agregarAlCarrito(producto: Producto, cantidad: number): boolean {
     if (producto.stock <= 0) {
       alert("Producto sin stock disponible.");
       return false;
     }
 
-    const existente = carrito.find((item) => item.id === id);
+    const existente = carrito.find((item) => item.id === producto.id);
     const cantidadFinal = (existente ? existente.cantidad : 0) + cantidad;
     if (cantidadFinal > producto.stock) {
       alert(`Solo quedan ${producto.stock} unidades disponibles.`);
@@ -69,7 +65,9 @@ function App() {
       // Ya estaba en el carrito: solo cambiamos su cantidad
       actualizarCarrito(
         carrito.map((item) =>
-          item.id === id ? { ...item, cantidad: cantidadFinal } : item,
+          item.id === producto.id
+            ? { ...item, cantidad: cantidadFinal, stock: producto.stock }
+            : item,
         ),
       );
     } else {
@@ -82,31 +80,35 @@ function App() {
           precio: producto.precio,
           imagen: producto.imagen,
           cantidad,
+          stock: producto.stock,
         },
       ]);
     }
     return true;
   }
 
-  function quitarDelCarrito(id: string) {
+  function quitarDelCarrito(id: number) {
     actualizarCarrito(carrito.filter((item) => item.id !== id));
   }
 
-  function cambiarCantidad(id: string, nuevaCantidad: number) {
+  // Quita varios productos de una vez (se usa cuando la compra queda a medias)
+  function quitarVarios(ids: number[]) {
+    actualizarCarrito(carrito.filter((item) => !ids.includes(item.id)));
+  }
+
+  function cambiarCantidad(id: number, nuevaCantidad: number) {
     // Si la cantidad baja a 0, el producto sale del carrito
     if (nuevaCantidad <= 0) {
       quitarDelCarrito(id);
       return;
     }
-    const producto = obtenerProductos().find((p) => p.id === id);
-    if (producto && nuevaCantidad > producto.stock) {
-      alert(`Solo quedan ${producto.stock} unidades disponibles.`);
+    const item = carrito.find((i) => i.id === id);
+    if (item && nuevaCantidad > item.stock) {
+      alert(`Solo quedan ${item.stock} unidades disponibles.`);
       return;
     }
     actualizarCarrito(
-      carrito.map((item) =>
-        item.id === id ? { ...item, cantidad: nuevaCantidad } : item,
-      ),
+      carrito.map((i) => (i.id === id ? { ...i, cantidad: nuevaCantidad } : i)),
     );
   }
 
@@ -115,14 +117,8 @@ function App() {
   }
 
   // ---------- Sesión ----------
-  function iniciarSesion(usuario: Usuario) {
-    // Guardamos solo lo necesario (nunca la contraseña)
-    const nuevaSesion: Sesion = {
-      run: usuario.run,
-      nombre: usuario.nombre,
-      correo: usuario.correo,
-      tipoUsuario: usuario.tipoUsuario,
-    };
+  // Recibe la sesión que armó AuthService con la respuesta del backend (incluye el token JWT)
+  function iniciarSesion(nuevaSesion: Sesion) {
     setSesion(nuevaSesion);
     guardarSesion(nuevaSesion);
   }
@@ -171,6 +167,7 @@ function App() {
                 sesion={sesion}
                 cambiarCantidad={cambiarCantidad}
                 quitarDelCarrito={quitarDelCarrito}
+                quitarVarios={quitarVarios}
                 vaciarCarrito={vaciarCarrito}
               />
             }
@@ -193,7 +190,7 @@ function App() {
           path="/admin"
           element={<LayoutAdmin sesion={sesion} cerrarSesion={cerrarSesion} />}
         >
-          <Route index element={<AdminHome sesion={sesion} />} />
+          <Route index element={<AdminHome />} />
           <Route
             path="productos"
             element={<AdminProductos sesion={sesion} />}
@@ -211,7 +208,10 @@ function App() {
             element={<AdminProductoForm sesion={sesion} />}
           />
           <Route path="ordenes" element={<AdminOrdenes />} />
-          <Route path="ordenes/:id" element={<AdminOrdenDetalle />} />
+          <Route
+            path="ordenes/:id"
+            element={<AdminOrdenDetalle sesion={sesion} />}
+          />
           <Route path="usuarios" element={<AdminUsuarios sesion={sesion} />} />
           <Route
             path="usuarios/nuevo"

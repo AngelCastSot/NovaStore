@@ -1,36 +1,45 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import {
-  obtenerOrdenes,
-  obtenerProductos,
-  obtenerUsuarios,
-} from "../../data/almacenamiento";
-import type { Sesion } from "../../data/Usuario";
+import type { Orden } from "../../data/Orden";
 import { formatearCLP, formatearFecha } from "../../formato";
+import { useProductos } from "../../hooks/useProductos";
+import { mensajeDeError } from "../../services/api";
+import OrdenService from "../../services/OrdenService";
 
-interface Props {
-  sesion: Sesion | null;
-}
+function AdminHome() {
+  // Productos y órdenes se piden al backend
+  const { productos, error: errorProductos } = useProductos();
+  const [ordenes, setOrdenes] = useState<Orden[]>([]);
+  const [errorOrdenes, setErrorOrdenes] = useState("");
 
-function AdminHome({ sesion }: Props) {
-  const productos = obtenerProductos();
-  const ordenes = obtenerOrdenes();
-  const usuarios = obtenerUsuarios();
+  useEffect(() => {
+    OrdenService.getAllOrdenes()
+      .then(setOrdenes)
+      .catch((e) => setErrorOrdenes(mensajeDeError(e, "No se pudieron cargar las órdenes.")));
+  }, []);
 
   // Productos cuyo stock llegó (o bajó de) su stock crítico
   const criticos = productos.filter((p) => p.stock <= (p.stockCritico ?? 0));
   const totalStock = productos.reduce((suma, p) => suma + p.stock, 0);
 
+  // Las 5 órdenes más recientes (las de id más alto)
+  const recientes = [...ordenes].sort((a, b) => b.id - a.id).slice(0, 5);
+
   return (
     <>
       <EncabezadoAdmin
         titulo="Panel de administración"
-        subtitulo="Resumen del catálogo, las órdenes y las cuentas registradas."
+        subtitulo="Resumen del catálogo y las órdenes de la tienda."
       >
         <Link to="/admin/productos" className="btn btn-primary">
           Ir a productos
         </Link>
       </EncabezadoAdmin>
+
+      {(errorProductos || errorOrdenes) && (
+        <div className="alert alert-danger">{errorProductos || errorOrdenes}</div>
+      )}
 
       {/* Tarjetas con los números principales */}
       <div className="admin-kpis">
@@ -50,13 +59,6 @@ function AdminHome({ sesion }: Props) {
           <p className="admin-kpi__valor">{ordenes.length}</p>
           <p className="admin-kpi__label mb-0">Órdenes registradas</p>
         </div>
-        {/* Los usuarios solo los ve el administrador */}
-        {sesion?.tipoUsuario === "administrador" && (
-          <div className="admin-kpi">
-            <p className="admin-kpi__valor">{usuarios.length}</p>
-            <p className="admin-kpi__label mb-0">Usuarios registrados</p>
-          </div>
-        )}
       </div>
 
       <div className="mb-5">
@@ -109,21 +111,20 @@ function AdminHome({ sesion }: Props) {
               </tr>
             </thead>
             <tbody>
-              {ordenes.length === 0 ? (
+              {recientes.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="text-center py-4">
                     Todavía no hay órdenes de compra.
                   </td>
                 </tr>
               ) : (
-                // slice(0, 5) = solo las 5 más recientes
-                ordenes.slice(0, 5).map((orden) => (
+                recientes.map((orden) => (
                   <tr key={orden.id}>
                     <td>
-                      <Link to={"/admin/ordenes/" + orden.id}>{orden.id}</Link>
+                      <Link to={"/admin/ordenes/" + orden.id}>#{orden.id}</Link>
                     </td>
                     <td>{formatearFecha(orden.fecha)}</td>
-                    <td>{orden.clienteNombre}</td>
+                    <td>Usuario #{orden.idUsuario}</td>
                     <td>{formatearCLP(orden.total)}</td>
                     <td className="text-capitalize">{orden.estado}</td>
                   </tr>

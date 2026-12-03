@@ -130,9 +130,9 @@ function AdminUsuarios({ sesion }: Props) {
                         {/* Nadie puede eliminar su propia cuenta */}
                         <Boton
                           clase="btn btn-outline-danger"
-                          desactivado={sesion.run === u.run}
+                          desactivado={sesion.correo === u.correo}
                           titulo={
-                            sesion.run === u.run
+                            sesion.correo === u.correo
                               ? "No puedes eliminar tu propia cuenta"
                               : undefined
                           }
