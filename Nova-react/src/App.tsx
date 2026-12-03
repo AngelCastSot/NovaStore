@@ -218,7 +218,7 @@ function App() {
             element={<AdminUsuarioForm sesion={sesion} />}
           />
           <Route
-            path="usuarios/:run/editar"
+            path="usuarios/:id/editar"
             element={<AdminUsuarioForm sesion={sesion} />}
           />
         </Route>

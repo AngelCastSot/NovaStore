@@ -1,15 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import Boton from "../../components/Boton";
 import Campo from "../../components/Campo";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import { guardarUsuarios, obtenerUsuarios } from "../../data/almacenamiento";
-import { REGIONES } from "../../data/Region";
-import type { Sesion, TipoUsuario, Usuario } from "../../data/Usuario";
+import type { Sesion, TipoUsuario } from "../../data/Usuario";
+import { mensajeDeError } from "../../services/api";
+import UsuarioService from "../../services/UsuarioService";
 import {
-  esCorreoValido,
   esRequerido,
-  esRunValido,
   tieneLargoMaximo,
   tieneLargoMinimo,
   validarCampo,
@@ -21,42 +19,58 @@ interface Props {
   sesion: Sesion | null;
 }
 
-// Sirve para crear un usuario (/admin/usuarios/nuevo)
-// y para editarlo (/admin/usuarios/:run/editar)
-function AdminUsuarioForm({ sesion }: Props) {
-  const { run } = useParams(); // si hay run, estamos editando
-  const navigate = useNavigate();
-  const editando = Boolean(run);
+const PATRON_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  const [existente] = useState(() =>
-    run ? obtenerUsuarios().find((u) => u.run === run) : undefined,
-  );
+// Sirve para crear un usuario (/admin/usuarios/nuevo)
+// y para editarlo (/admin/usuarios/:id/editar).
+// Los datos se guardan en la base de datos a través del backend (/api/usuarios).
+function AdminUsuarioForm({ sesion }: Props) {
+  const { id } = useParams(); // si hay id, estamos editando
+  const navigate = useNavigate();
+  const editando = Boolean(id);
 
   const [valores, setValores] = useState<Record<string, string>>({
-    run: existente?.run ?? "",
-    tipoUsuario: existente?.tipoUsuario ?? "",
-    nombre: existente?.nombre ?? "",
-    apellidos: existente?.apellidos ?? "",
-    correo: existente?.correo ?? "",
-    fechaNacimiento: existente?.fechaNacimiento ?? "",
+    run: "",
+    tipoUsuario: "",
+    nombre: "",
+    correo: "",
     password: "", // por seguridad nunca se muestra la contraseña actual
-    region: existente?.region ?? "",
-    comuna: existente?.comuna ?? "",
-    direccion: existente?.direccion ?? "",
   });
   const [errores, setErrores] = useState<Errores>({});
   const [errorGeneral, setErrorGeneral] = useState("");
+  const [cargando, setCargando] = useState(editando);
+  const [noEncontrado, setNoEncontrado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+
+  // Al editar, pedimos el usuario al backend (GET /api/usuarios/{id})
+  useEffect(() => {
+    if (!id) return;
+    UsuarioService.getUsuarioById(Number(id))
+      .then((u) =>
+        setValores({
+          run: u.run,
+          tipoUsuario: u.tipoUsuario,
+          nombre: u.nombre,
+          correo: u.correo,
+          password: "",
+        }),
+      )
+      .catch(() => setNoEncontrado(true))
+      .finally(() => setCargando(false));
+  }, [id]);
 
   // Solo el administrador puede entrar a este formulario
   if (sesion?.tipoUsuario !== "administrador") {
     return <Navigate to="/admin" replace />;
   }
 
-  // Si la dirección tiene un RUN que no existe
-  if (editando && !existente) {
+  if (editando && (cargando || noEncontrado)) {
     return (
       <>
-        <EncabezadoAdmin titulo="Editar usuario" subtitulo="Usuario no encontrado." />
+        <EncabezadoAdmin
+          titulo="Editar usuario"
+          subtitulo={cargando ? "Cargando..." : "Usuario no encontrado."}
+        />
         <Link to="/admin/usuarios" className="btn btn-outline-primary">
           Volver al listado
         </Link>
@@ -70,27 +84,16 @@ function AdminUsuarioForm({ sesion }: Props) {
     run: [
       { test: esRequerido, mensaje: "El RUN es obligatorio." },
       { test: (v) => tieneLargoMinimo(v, 7), mensaje: "Mínimo 7 caracteres." },
-      { test: (v) => tieneLargoMaximo(v, 9), mensaje: "Máximo 9 caracteres." },
-      {
-        test: esRunValido,
-        mensaje: "El RUN no es válido. Escríbelo sin puntos ni guion.",
-      },
+      { test: (v) => tieneLargoMaximo(v, 12), mensaje: "Máximo 12 caracteres." },
     ],
     nombre: [
       { test: esRequerido, mensaje: "El nombre es obligatorio." },
-      { test: (v) => tieneLargoMaximo(v, 50), mensaje: "Máximo 50 caracteres." },
-    ],
-    apellidos: [
-      { test: esRequerido, mensaje: "Los apellidos son obligatorios." },
       { test: (v) => tieneLargoMaximo(v, 100), mensaje: "Máximo 100 caracteres." },
     ],
     correo: [
       { test: esRequerido, mensaje: "El correo es obligatorio." },
       { test: (v) => tieneLargoMaximo(v, 100), mensaje: "Máximo 100 caracteres." },
-      {
-        test: esCorreoValido,
-        mensaje: "Solo se aceptan @duoc.cl, @profesor.duoc.cl o @gmail.com.",
-      },
+      { test: (v) => PATRON_CORREO.test(v), mensaje: "El correo no es válido." },
     ],
     password: [
       {
@@ -102,23 +105,14 @@ function AdminUsuarioForm({ sesion }: Props) {
         mensaje: "Mínimo 4 caracteres.",
       },
       {
-        test: (v) => !esRequerido(v) || tieneLargoMaximo(v, 10),
-        mensaje: "Máximo 10 caracteres.",
+        test: (v) => !esRequerido(v) || tieneLargoMaximo(v, 20),
+        mensaje: "Máximo 20 caracteres.",
       },
-    ],
-    direccion: [
-      { test: esRequerido, mensaje: "La dirección es obligatoria." },
-      { test: (v) => tieneLargoMaximo(v, 300), mensaje: "Máximo 300 caracteres." },
     ],
   };
 
   function cambiar(campo: string, valor: string) {
     setValores({ ...valores, [campo]: valor });
-  }
-
-  // Al cambiar la región, la comuna elegida ya no sirve: la vaciamos
-  function cambiarRegion(regionId: string) {
-    setValores({ ...valores, region: regionId, comuna: "" });
   }
 
   function validar(campo: string): boolean {
@@ -127,19 +121,6 @@ function AdminUsuarioForm({ sesion }: Props) {
     return mensaje === "";
   }
 
-  // Opciones de los selects
-  const comunas = REGIONES.find((r) => r.id === valores.region)?.comunas ?? [];
-  const opcionesRegion = [
-    { valor: "", texto: "Selecciona una región" },
-    ...REGIONES.map((r) => ({ valor: r.id, texto: r.nombre })),
-  ];
-  const opcionesComuna = [
-    {
-      valor: "",
-      texto: valores.region ? "Selecciona una comuna" : "Selecciona primero una región",
-    },
-    ...comunas.map((nombre) => ({ valor: nombre, texto: nombre })),
-  ];
   const opcionesTipo = [
     { valor: "", texto: "Selecciona un perfil" },
     { valor: "administrador", texto: "Administrador" },
@@ -147,7 +128,7 @@ function AdminUsuarioForm({ sesion }: Props) {
     { valor: "cliente", texto: "Cliente" },
   ];
 
-  function enviar(e: React.FormEvent) {
+  async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErrorGeneral("");
 
@@ -156,48 +137,29 @@ function AdminUsuarioForm({ sesion }: Props) {
       setErrorGeneral("Selecciona el tipo de usuario.");
       return;
     }
-    if (!valores.region || !valores.comuna) {
-      setErrorGeneral("Selecciona la región y la comuna.");
-      return;
-    }
     if (!resultados.every((ok) => ok)) return;
 
-    // No se pueden repetir el RUN ni el correo de OTRA cuenta
-    const usuarios = obtenerUsuarios();
-    const nuevoRun = valores.run.trim().toUpperCase();
-    const repetido = usuarios.some(
-      (u) =>
-        (u.run === nuevoRun ||
-          u.correo.toLowerCase() === valores.correo.trim().toLowerCase()) &&
-        u.run !== run,
-    );
-    if (repetido) {
-      setErrorGeneral("Ya existe otra cuenta con ese RUN o correo.");
-      return;
-    }
-
-    const datos: Omit<Usuario, "password"> = {
-      run: nuevoRun,
+    const datos = {
+      run: valores.run.trim().toUpperCase(),
       nombre: valores.nombre.trim(),
-      apellidos: valores.apellidos.trim(),
       correo: valores.correo.trim(),
-      fechaNacimiento: valores.fechaNacimiento,
       tipoUsuario: valores.tipoUsuario as TipoUsuario,
-      region: valores.region,
-      comuna: valores.comuna,
-      direccion: valores.direccion.trim(),
+      password: valores.password,
     };
 
-    if (existente) {
-      // Editar: si la contraseña quedó vacía, se mantiene la anterior
-      const password = valores.password || existente.password;
-      guardarUsuarios(
-        usuarios.map((u) => (u.run === existente.run ? { ...u, ...datos, password } : u)),
-      );
-    } else {
-      guardarUsuarios([...usuarios, { ...datos, password: valores.password }]);
+    setGuardando(true);
+    try {
+      if (id) {
+        await UsuarioService.updateUsuario(Number(id), datos); // PUT /api/usuarios/{id}
+      } else {
+        await UsuarioService.createUsuario(datos); // POST /api/usuarios
+      }
+      navigate("/admin/usuarios");
+    } catch (error) {
+      // El backend avisa, por ejemplo, si el correo o el RUN ya existen
+      setErrorGeneral(mensajeDeError(error, "No se pudo guardar el usuario."));
+      setGuardando(false);
     }
-    navigate("/admin/usuarios");
   }
 
   return (
@@ -224,8 +186,8 @@ function AdminUsuarioForm({ sesion }: Props) {
                 alCambiar={(v) => cambiar("run", v)}
                 alSalir={() => validar("run")}
                 error={errores.run}
-                ayuda="Sin puntos ni guion. Ej: 19011022K"
-                maxLength={9}
+                ayuda="Ej: 19011022K"
+                maxLength={12}
               />
               <Campo
                 id="tipoUsuario"
@@ -236,49 +198,26 @@ function AdminUsuarioForm({ sesion }: Props) {
                 alCambiar={(v) => cambiar("tipoUsuario", v)}
               />
             </div>
-            <div className="formulario__fila">
-              <Campo
-                id="nombre"
-                etiqueta="Nombre *"
-                valor={valores.nombre}
-                alCambiar={(v) => cambiar("nombre", v)}
-                alSalir={() => validar("nombre")}
-                error={errores.nombre}
-                ayuda="Máximo 50 caracteres."
-                maxLength={50}
-              />
-              <Campo
-                id="apellidos"
-                etiqueta="Apellidos *"
-                valor={valores.apellidos}
-                alCambiar={(v) => cambiar("apellidos", v)}
-                alSalir={() => validar("apellidos")}
-                error={errores.apellidos}
-                ayuda="Máximo 100 caracteres."
-                maxLength={100}
-              />
-            </div>
-            <div className="formulario__fila">
-              <Campo
-                id="correo"
-                etiqueta="Correo *"
-                tipo="email"
-                valor={valores.correo}
-                alCambiar={(v) => cambiar("correo", v)}
-                alSalir={() => validar("correo")}
-                error={errores.correo}
-                ayuda="Solo @duoc.cl, @profesor.duoc.cl o @gmail.com."
-                maxLength={100}
-              />
-              <Campo
-                id="fechaNacimiento"
-                etiqueta="Fecha de nacimiento"
-                tipo="date"
-                valor={valores.fechaNacimiento}
-                alCambiar={(v) => cambiar("fechaNacimiento", v)}
-                ayuda="Opcional."
-              />
-            </div>
+            <Campo
+              id="nombre"
+              etiqueta="Nombre completo *"
+              valor={valores.nombre}
+              alCambiar={(v) => cambiar("nombre", v)}
+              alSalir={() => validar("nombre")}
+              error={errores.nombre}
+              ayuda="Nombre y apellidos. Máximo 100 caracteres."
+              maxLength={100}
+            />
+            <Campo
+              id="correo"
+              etiqueta="Correo *"
+              tipo="email"
+              valor={valores.correo}
+              alCambiar={(v) => cambiar("correo", v)}
+              alSalir={() => validar("correo")}
+              error={errores.correo}
+              maxLength={100}
+            />
             <Campo
               id="password"
               etiqueta="Contraseña *"
@@ -290,40 +229,14 @@ function AdminUsuarioForm({ sesion }: Props) {
               ayuda={
                 editando
                   ? "Déjala vacía para mantener la contraseña actual."
-                  : "Entre 4 y 10 caracteres."
+                  : "Entre 4 y 20 caracteres."
               }
-              maxLength={10}
-            />
-            <div className="formulario__fila">
-              <Campo
-                id="region"
-                etiqueta="Región *"
-                tipo="select"
-                opciones={opcionesRegion}
-                valor={valores.region}
-                alCambiar={cambiarRegion}
-              />
-              <Campo
-                id="comuna"
-                etiqueta="Comuna *"
-                tipo="select"
-                opciones={opcionesComuna}
-                valor={valores.comuna}
-                alCambiar={(v) => cambiar("comuna", v)}
-              />
-            </div>
-            <Campo
-              id="direccion"
-              etiqueta="Dirección *"
-              valor={valores.direccion}
-              alCambiar={(v) => cambiar("direccion", v)}
-              alSalir={() => validar("direccion")}
-              error={errores.direccion}
-              ayuda="Máximo 300 caracteres."
-              maxLength={300}
+              maxLength={20}
             />
             <div className="d-flex flex-wrap gap-2">
-              <Boton tipo="submit">Guardar usuario</Boton>
+              <Boton tipo="submit" desactivado={guardando}>
+                Guardar usuario
+              </Boton>
               <Link to="/admin/usuarios" className="btn btn-outline-primary">
                 Cancelar
               </Link>
