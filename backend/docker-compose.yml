@@ -1,0 +1,16 @@
+services:
+
+  postgres-db:
+    image: postgres:15-alpine
+    container_name: novastore_postgres_s04
+    environment:
+      POSTGRES_DB: novastore_db
+      POSTGRES_USER: skuyyshii_db
+      POSTGRES_PASSWORD: admin123
+    ports:
+    - "5433:5432"
+    volumes:
+    - "pgdata:/var/lib/postgresql/data"
+
+volumes:
+  pgdata:
