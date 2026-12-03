@@ -12,7 +12,12 @@ export interface Regla {
 //   "texto"   -> el campo tiene ese error
 export type Errores = Record<string, string | undefined>;
 
-const DOMINIOS_PERMITIDOS = ["@duoc.cl", "@profesor.duoc.cl", "@gmail.com"];
+const DOMINIOS_PERMITIDOS = [
+  "@duoc.cl",
+  "@profesor.duoc.cl",
+  "@gmail.com",
+  "novastore.cl",
+];
 
 export function esRequerido(valor: string): boolean {
   return valor.trim().length > 0;
