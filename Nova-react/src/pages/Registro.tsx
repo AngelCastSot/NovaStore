@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import Boton from "../components/Boton";
 import Campo from "../components/Campo";
 import Contenedor from "../components/Contenedor";
-import { obtenerUsuarios, guardarUsuarios } from "../data/almacenamiento";
 import { REGIONES } from "../data/Region";
+import { mensajeDeError } from "../services/api";
+import AuthService from "../services/AuthService";
 import {
   esCorreoValido,
   esRequerido,
@@ -37,6 +38,7 @@ function Registro() {
   const [errores, setErrores] = useState<Errores>({});
   const [errorGeneral, setErrorGeneral] = useState("");
   const [cuentaCreada, setCuentaCreada] = useState(false);
+  const [enviando, setEnviando] = useState(false);
 
   // Reglas de cada campo. Están dentro del componente porque la regla de
   // "repetir contraseña" necesita saber lo que se escribió en "contraseña".
@@ -132,7 +134,7 @@ function Registro() {
     ...comunas.map((nombre) => ({ valor: nombre, texto: nombre })),
   ];
 
-  function enviar(e: React.FormEvent) {
+  async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErrorGeneral("");
     setCuentaCreada(false);
@@ -147,39 +149,26 @@ function Registro() {
     }
     if (!todoValido) return;
 
-    // No se pueden repetir ni el RUN ni el correo
-    const usuarios = obtenerUsuarios();
-    const run = valores.run.trim().toUpperCase();
-    const repetido = usuarios.some(
-      (u) =>
-        u.correo.toLowerCase() === valores.correo.trim().toLowerCase() ||
-        u.run === run,
-    );
-    if (repetido) {
-      setErrorGeneral("Ya existe una cuenta con ese RUN o correo.");
-      return;
-    }
-
-    guardarUsuarios([
-      ...usuarios,
-      {
-        run,
-        nombre: valores.nombre.trim(),
-        apellidos: valores.apellidos.trim(),
-        correo: valores.correo.trim(),
+    setEnviando(true);
+    try {
+      // El backend crea la cuenta (siempre como cliente) y revisa que
+      // el correo y el RUN no estén repetidos
+      await AuthService.register({
+        nombre: valores.nombre.trim() + " " + valores.apellidos.trim(),
+        correo: valores.correo.trim().toLowerCase(),
+        rut: valores.run.trim().toUpperCase(),
         password: valores.password,
-        fechaNacimiento: valores.fechaNacimiento,
-        tipoUsuario: "cliente", // quien se registra siempre es cliente
-        region: valores.region,
-        comuna: valores.comuna,
-        direccion: valores.direccion.trim(),
-      },
-    ]);
+      });
 
-    // Dejamos el formulario limpio y avisamos que salió bien
-    setValores(FORMULARIO_VACIO);
-    setErrores({});
-    setCuentaCreada(true);
+      // Dejamos el formulario limpio y avisamos que salió bien
+      setValores(FORMULARIO_VACIO);
+      setErrores({});
+      setCuentaCreada(true);
+    } catch (error) {
+      setErrorGeneral(mensajeDeError(error, "No se pudo crear la cuenta."));
+    } finally {
+      setEnviando(false);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -312,7 +301,9 @@ function Registro() {
               maxLength={300}
             />
             <div>
-              <Boton tipo="submit">Crear cuenta</Boton>
+              <Boton tipo="submit" desactivado={enviando}>
+                {enviando ? "Creando cuenta..." : "Crear cuenta"}
+              </Boton>
             </div>
           </form>
         </div>

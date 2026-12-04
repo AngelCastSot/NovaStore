@@ -1,9 +1,10 @@
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import { obtenerProductos } from "../../data/almacenamiento";
-import { CATEGORIAS } from "../../data/Producto";
+import { CATEGORIAS, type Producto } from "../../data/Producto";
 import type { Sesion } from "../../data/Usuario";
 import { formatearCLP } from "../../formato";
+import ProductoService from "../../services/ProductoService";
 
 interface Props {
   sesion: Sesion | null;
@@ -12,7 +13,16 @@ interface Props {
 // Vista de solo lectura de un producto
 function AdminProductoDetalle({ sesion }: Props) {
   const { id } = useParams();
-  const producto = obtenerProductos().find((p) => p.id === id);
+  const [producto, setProducto] = useState<Producto | null>(null);
+  const [cargando, setCargando] = useState(true);
+
+  // Pedimos al backend solo este producto: GET /api/productos/{id}
+  useEffect(() => {
+    ProductoService.getProductoById(Number(id))
+      .then(setProducto)
+      .catch(() => setProducto(null))
+      .finally(() => setCargando(false));
+  }, [id]);
 
   const volver = (
     <Link to="/admin/productos" className="btn btn-outline-primary">
@@ -29,7 +39,9 @@ function AdminProductoDetalle({ sesion }: Props) {
       <div className="card border-0 shadow-sm">
         <div className="card-body">
           {!producto ? (
-            <p className="mb-0">No encontramos ese producto.</p>
+            <p className="mb-0">
+              {cargando ? "Cargando producto..." : "No encontramos ese producto."}
+            </p>
           ) : (
             <div className="row g-4">
               <div className="col-12 col-md-5">
@@ -47,7 +59,7 @@ function AdminProductoDetalle({ sesion }: Props) {
                   <dt className="col-5 col-sm-4">Categoría</dt>
                   <dd className="col-7 col-sm-8">
                     {CATEGORIAS.find((c) => c.id === producto.categoria)?.nombre ??
-                      producto.categoria}
+                      (producto.categoria || "Sin categoría")}
                   </dd>
                   <dt className="col-5 col-sm-4">Precio</dt>
                   <dd className="col-7 col-sm-8">{formatearCLP(producto.precio)}</dd>

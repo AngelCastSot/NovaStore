@@ -1,17 +1,38 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import { obtenerOrdenes } from "../../data/almacenamiento";
-import { ESTADOS_ORDEN } from "../../data/Orden";
+import { ESTADOS_ORDEN, type Orden } from "../../data/Orden";
 import { formatearCLP, formatearFecha } from "../../formato";
+import { useProductos } from "../../hooks/useProductos";
+import { mensajeDeError } from "../../services/api";
+import OrdenService from "../../services/OrdenService";
 
 function AdminOrdenes() {
   const [filtroEstado, setFiltroEstado] = useState("todos");
+  const [ordenes, setOrdenes] = useState<Orden[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
 
-  // Solo las órdenes que coinciden con el estado elegido
-  const ordenes = obtenerOrdenes().filter(
-    (orden) => filtroEstado === "todos" || orden.estado === filtroEstado,
-  );
+  // Cada orden solo guarda el id del producto, así que pedimos
+  // el catálogo para poder mostrar el nombre.
+  const { productos } = useProductos();
+
+  // GET /api/ordenes (solo administrador y vendedor)
+  useEffect(() => {
+    OrdenService.getAllOrdenes()
+      .then(setOrdenes)
+      .catch((e) => setError(mensajeDeError(e, "No se pudieron cargar las órdenes.")))
+      .finally(() => setCargando(false));
+  }, []);
+
+  function nombreProducto(idProducto: number): string {
+    return productos.find((p) => p.id === idProducto)?.nombre ?? "Producto #" + idProducto;
+  }
+
+  // Solo las órdenes que coinciden con el estado elegido, las más nuevas primero
+  const lista = ordenes
+    .filter((orden) => filtroEstado === "todos" || orden.estado === filtroEstado)
+    .sort((a, b) => b.id - a.id);
 
   return (
     <>
@@ -48,30 +69,30 @@ function AdminOrdenes() {
               <th scope="col">N° orden</th>
               <th scope="col">Fecha</th>
               <th scope="col">Cliente</th>
-              <th scope="col">Productos</th>
+              <th scope="col">Producto</th>
+              <th scope="col">Cantidad</th>
               <th scope="col">Total</th>
               <th scope="col">Estado</th>
               <th scope="col">Acciones</th>
             </tr>
           </thead>
           <tbody>
-            {ordenes.length === 0 ? (
+            {lista.length === 0 ? (
               <tr>
-                <td colSpan={7} className="text-center py-4">
-                  Todavía no hay órdenes registradas.
+                <td colSpan={8} className="text-center py-4">
+                  {cargando
+                    ? "Cargando órdenes..."
+                    : error || "Todavía no hay órdenes registradas."}
                 </td>
               </tr>
             ) : (
-              ordenes.map((orden) => (
+              lista.map((orden) => (
                 <tr key={orden.id}>
-                  <td>{orden.id}</td>
+                  <td>#{orden.id}</td>
                   <td className="small">{formatearFecha(orden.fecha)}</td>
-                  <td>
-                    {orden.clienteNombre}
-                    <br />
-                    <span className="small">{orden.clienteCorreo}</span>
-                  </td>
-                  <td>{orden.items.reduce((suma, item) => suma + item.cantidad, 0)}</td>
+                  <td>Usuario #{orden.idUsuario}</td>
+                  <td>{nombreProducto(orden.idProducto)}</td>
+                  <td>{orden.cantidad}</td>
                   <td>{formatearCLP(orden.total)}</td>
                   <td>
                     <span className="badge text-bg-light text-capitalize">

@@ -16,10 +16,11 @@ export interface Usuario {
 
 // Lo que guardamos de la persona que inició sesión (sin la contraseña)
 export interface Sesion {
-  run: string;
+  id: number; // id del usuario en la base de datos
   nombre: string;
   correo: string;
   tipoUsuario: TipoUsuario;
+  token: string; // JWT que entrega el backend al iniciar sesión
 }
 
 // Usuarios que existen desde el principio (para poder probar el panel admin)

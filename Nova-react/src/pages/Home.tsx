@@ -1,16 +1,16 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import Contenedor from "../components/Contenedor";
 import TarjetaProducto from "../components/TarjetaProducto";
-import { obtenerProductos } from "../data/almacenamiento";
+import type { Producto } from "../data/Producto";
+import { useProductos } from "../hooks/useProductos";
 
 interface Props {
-  agregarAlCarrito: (id: string, cantidad: number) => boolean;
+  agregarAlCarrito: (producto: Producto, cantidad: number) => boolean;
 }
 
 function Home({ agregarAlCarrito }: Props) {
-  // Leemos los productos una sola vez y mostramos solo los 4 primeros como destacados
-  const [productos] = useState(obtenerProductos);
+  // Pedimos los productos al backend y mostramos solo los 4 primeros como destacados
+  const { productos, cargando, error } = useProductos();
   const destacados = productos.slice(0, 4);
 
   return (
@@ -57,6 +57,8 @@ function Home({ agregarAlCarrito }: Props) {
             Ver catálogo completo →
           </Link>
         </div>
+        {cargando && <p>Cargando productos...</p>}
+        {error && <div className="alert alert-danger">{error}</div>}
         <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
           {destacados.map((producto) => (
             <div className="col" key={producto.id}>

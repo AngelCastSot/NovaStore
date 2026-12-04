@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import Boton from "../../components/Boton";
 import Campo from "../../components/Campo";
 import EncabezadoAdmin from "../../components/EncabezadoAdmin";
-import { guardarProductos, obtenerProductos } from "../../data/almacenamiento";
 import { CATEGORIAS, IMAGENES_PRODUCTO, type Producto } from "../../data/Producto";
 import type { Sesion } from "../../data/Usuario";
+import { mensajeDeError } from "../../services/api";
+import ProductoService from "../../services/ProductoService";
 import {
   esNumeroDecimalValido,
   esNumeroEntero,
@@ -56,10 +57,9 @@ function AdminProductoForm({ sesion }: Props) {
   const { id } = useParams(); // si hay id, estamos editando
   const navigate = useNavigate();
 
-  // Si estamos editando, buscamos el producto una sola vez al abrir el formulario
-  const [existente] = useState(() =>
-    id ? obtenerProductos().find((p) => p.id === id) : undefined,
-  );
+  // Si estamos editando, el producto se pide al backend al abrir el formulario
+  const [existente, setExistente] = useState<Producto | undefined>(undefined);
+  const [cargando, setCargando] = useState(Boolean(id));
 
   // Los valores del formulario parten con los datos del producto (o vacíos si es nuevo)
   const [valores, setValores] = useState<Record<string, string>>({
@@ -75,9 +75,35 @@ function AdminProductoForm({ sesion }: Props) {
   const [errores, setErrores] = useState<Errores>({});
   const [errorGeneral, setErrorGeneral] = useState("");
 
+  // Editar: GET /api/productos/{id} y llenamos el formulario con lo que responde
+  useEffect(() => {
+    if (!id) return;
+    ProductoService.getProductoById(Number(id))
+      .then((p) => {
+        setExistente(p);
+        setValores({
+          codigo: p.codigo,
+          nombre: p.nombre,
+          descripcion: p.descripcion,
+          precio: String(p.precio),
+          stock: String(p.stock),
+          stockCritico: String(p.stockCritico ?? ""),
+          categoria: p.categoria,
+          imagen: p.imagen,
+        });
+      })
+      .catch(() => setExistente(undefined))
+      .finally(() => setCargando(false));
+  }, [id]);
+
   // Solo el administrador puede entrar a este formulario
   if (sesion?.tipoUsuario !== "administrador") {
     return <Navigate to="/admin" replace />;
+  }
+
+  // Mientras el backend responde
+  if (id && cargando) {
+    return <p>Cargando producto...</p>;
   }
 
   // Si la dirección tiene un id que no existe
@@ -102,7 +128,7 @@ function AdminProductoForm({ sesion }: Props) {
     return mensaje === "";
   }
 
-  function enviar(e: React.FormEvent) {
+  async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErrorGeneral("");
 
@@ -112,17 +138,6 @@ function AdminProductoForm({ sesion }: Props) {
       return;
     }
     if (!resultados.every((ok) => ok)) return;
-
-    // No puede haber dos productos con el mismo código
-    const productos = obtenerProductos();
-    const codigoRepetido = productos.some(
-      (p) =>
-        p.codigo.toLowerCase() === valores.codigo.trim().toLowerCase() && p.id !== id,
-    );
-    if (codigoRepetido) {
-      setErrorGeneral("Ya existe otro producto con ese código.");
-      return;
-    }
 
     // Datos del producto ya convertidos al tipo correcto (números, null, etc.)
     const datos: Omit<Producto, "id"> = {
@@ -136,17 +151,18 @@ function AdminProductoForm({ sesion }: Props) {
       imagen: valores.imagen,
     };
 
-    if (existente) {
-      // Editar: reemplazamos solo el producto que estamos editando
-      guardarProductos(
-        productos.map((p) => (p.id === existente.id ? { ...p, ...datos } : p)),
-      );
-    } else {
-      // Crear: le inventamos un id con la hora actual
-      const nuevoId = "P" + Date.now().toString().slice(-6);
-      guardarProductos([...productos, { id: nuevoId, ...datos }]);
+    try {
+      if (existente) {
+        // Editar: PUT /api/productos/{id}
+        await ProductoService.updateProducto(existente.id, datos);
+      } else {
+        // Crear: POST /api/productos (el backend revisa que el código no esté repetido)
+        await ProductoService.createProducto(datos);
+      }
+      navigate("/admin/productos");
+    } catch (error) {
+      setErrorGeneral(mensajeDeError(error, "No se pudo guardar el producto."));
     }
-    navigate("/admin/productos");
   }
 
   return (

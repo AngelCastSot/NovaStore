@@ -2,15 +2,16 @@ import { useState } from "react";
 import Boton from "../components/Boton";
 import Contenedor from "../components/Contenedor";
 import TarjetaProducto from "../components/TarjetaProducto";
-import { obtenerProductos } from "../data/almacenamiento";
-import { CATEGORIAS } from "../data/Producto";
+import { CATEGORIAS, type Producto } from "../data/Producto";
+import { useProductos } from "../hooks/useProductos";
 
 interface Props {
-  agregarAlCarrito: (id: string, cantidad: number) => boolean;
+  agregarAlCarrito: (producto: Producto, cantidad: number) => boolean;
 }
 
 function Productos({ agregarAlCarrito }: Props) {
-  const [productos] = useState(obtenerProductos);
+  // Los productos se piden al backend
+  const { productos, cargando, error } = useProductos();
 
   // Un estado por cada filtro de la pantalla
   const [categoriaActiva, setCategoriaActiva] = useState("todas");
@@ -90,7 +91,11 @@ function Productos({ agregarAlCarrito }: Props) {
         ))}
       </div>
 
-      <p className="small">{lista.length} producto(s) encontrado(s)</p>
+      {cargando && <p className="small">Cargando productos...</p>}
+      {error && <div className="alert alert-danger">{error}</div>}
+      {!cargando && !error && (
+        <p className="small">{lista.length} producto(s) encontrado(s)</p>
+      )}
 
       <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 g-4">
         {lista.map((producto) => (
@@ -104,7 +109,7 @@ function Productos({ agregarAlCarrito }: Props) {
       </div>
 
       {/* Solo se muestra si la lista quedó vacía */}
-      {lista.length === 0 && (
+      {!cargando && !error && lista.length === 0 && (
         <div className="alert alert-warning">
           No encontramos productos con esos filtros. Prueba con otra categoría o
           borra la búsqueda.

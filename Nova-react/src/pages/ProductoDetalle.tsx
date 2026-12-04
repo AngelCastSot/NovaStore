@@ -3,22 +3,37 @@ import { Link, useParams } from "react-router-dom";
 import Boton from "../components/Boton";
 import Contenedor from "../components/Contenedor";
 import TarjetaProducto from "../components/TarjetaProducto";
-import { obtenerProductos } from "../data/almacenamiento";
+import type { Producto } from "../data/Producto";
+import { useProductos } from "../hooks/useProductos";
 import { formatearCLP } from "../formato";
 
 interface Props {
-  agregarAlCarrito: (id: string, cantidad: number) => boolean;
+  agregarAlCarrito: (producto: Producto, cantidad: number) => boolean;
 }
 
 function ProductoDetalle({ agregarAlCarrito }: Props) {
-  // useParams lee el :id que viene en la dirección (/productos/P001)
+  // useParams lee el :id que viene en la dirección (/productos/3)
   const { id } = useParams();
 
-  const [productos] = useState(obtenerProductos);
+  const { productos, cargando, error } = useProductos();
   const [cantidad, setCantidad] = useState(1);
   const [agregado, setAgregado] = useState(false);
 
-  const producto = productos.find((p) => p.id === id);
+  // El id de la dirección es texto: lo pasamos a número para compararlo con el de la base de datos
+  const producto = productos.find((p) => p.id === Number(id));
+
+  // Mientras el backend responde (o si no responde) mostramos un aviso
+  if (cargando || error) {
+    return (
+      <Contenedor clase="container py-4 py-lg-5">
+        {cargando ? (
+          <p>Cargando producto...</p>
+        ) : (
+          <div className="alert alert-danger">{error}</div>
+        )}
+      </Contenedor>
+    );
+  }
 
   // Si el id no corresponde a ningún producto
   if (!producto) {
@@ -53,7 +68,7 @@ function ProductoDetalle({ agregarAlCarrito }: Props) {
 
   const agregar = () => {
     // Nos aseguramos de que la cantidad sea al menos 1
-    if (agregarAlCarrito(producto.id, Math.max(1, cantidad))) {
+    if (agregarAlCarrito(producto, Math.max(1, cantidad))) {
       setAgregado(true);
       setTimeout(() => setAgregado(false), 1200);
     }
